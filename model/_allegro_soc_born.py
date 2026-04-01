@@ -72,6 +72,7 @@ def Allegro_soc_born(config, initialize: bool, dataset: Optional[AtomicDataset] 
     tenn_soc = config.get("tenn_soc", True)
     ldelta_learning = config.get("ldelta_learning", False)
     lborn = config.get("lborn", True)
+    lpiezo = config.get("lpiezo", False)
     born_scale_list = config.get("born_scale_list", 1.0)
     born_scale_trainable = config.get("born_scale_trainable", True)
     # lsimple_soc = conly_onfig.get("lsimple_soc", True)
@@ -208,10 +209,10 @@ def Allegro_soc_born(config, initialize: bool, dataset: Optional[AtomicDataset] 
                 edge_invariant_field=AtomicDataDict.EDGE_EMBEDDING_KEY if lonly_soc_layer else AtomicDataDict.EDGE_FEATURES_KEY,
                 node_invariant_field=AtomicDataDict.NODE_ATTRS_KEY,
                 nonscalars_time_reversal=False,
-                output_bec=True,
+                output_bec=lborn,
                 output_bec_tensor="ij=ij",
                 output_bec_field=AtomicDataDict.BORN_EFFECTIVE_CHARGE_KEY,
-                output_piezoelec=True,
+                output_piezoelec=lpiezo,
                 output_piezoelec_tensor="ijk=ikj",
                 output_piezoelec_field=AtomicDataDict.PIEZOELECTRIC_KEY, # edge piezo               
             ),
@@ -247,26 +248,27 @@ def Allegro_soc_born(config, initialize: bool, dataset: Optional[AtomicDataset] 
                 out_field=AtomicDataDict.TOTAL_BORN_EFFECTIVE_CHARGE_KEY,
             ),
         )
-        # Process piezo
-        layers["edge_piezo_sum"] = (
-            EdgewiseReduce,
-            dict(
-                field=AtomicDataDict.PIEZOELECTRIC_KEY,
-                out_field=AtomicDataDict.PIEZOELECTRIC_KEY,
-                normalize_edge_reduce=True,
-                reduce="sum",
-            ),
-        )
-        # TODO: Include piezo fix in atomic virial
-        # Sum system piezo in units of e*A (should be applied to virial fix)
-        layers["total_piezo_sum"] = (
-            AtomwiseReduce,
-            dict(
-                reduce="sum",
-                field=AtomicDataDict.PIEZOELECTRIC_KEY,
-                out_field=AtomicDataDict.PIEZOELECTRIC_KEY,
-            ),
-        )
+        if lpiezo:
+            # Process piezo
+            layers["edge_piezo_sum"] = (
+                EdgewiseReduce,
+                dict(
+                    field=AtomicDataDict.PIEZOELECTRIC_KEY,
+                    out_field=AtomicDataDict.PIEZOELECTRIC_KEY,
+                    normalize_edge_reduce=True,
+                    reduce="sum",
+                ),
+            )
+            # TODO: Include piezo fix in atomic virial
+            # Sum system piezo in units of e*A (should be applied to virial fix)
+            layers["total_piezo_sum"] = (
+                AtomwiseReduce,
+                dict(
+                    reduce="sum",
+                    field=AtomicDataDict.PIEZOELECTRIC_KEY,
+                    out_field=AtomicDataDict.PIEZOELECTRIC_KEY,
+                ),
+            )
 
         layers["edge_eng_soc_on"] = (
             ScalarMLP,
