@@ -1,11 +1,13 @@
 from typing import Optional
 import logging
 
+import torch
+from torch_runstats.scatter import scatter
 from e3nn import o3
 
 from nequip.data import AtomicDataDict, AtomicDataset
 
-from nequip.nn import SequentialGraphNetwork, AtomwiseReduce, PerSpeciesScaleShift
+from nequip.nn import SequentialGraphNetwork, AtomwiseReduce, PerSpeciesScaleShift, GraphModuleMixin
 from nequip.nn.radial_basis import BesselBasis
 
 from nequip.nn.embedding import (
@@ -34,6 +36,33 @@ from allegro.nn import (
 )
 
 from nequip.model import builder_utils
+
+
+class ZeroMeanOutput(GraphModuleMixin, torch.nn.Module):
+    """Shift a per-atom field so each structure has zero mean."""
+
+    def __init__(self, field: str, out_field: Optional[str] = None, irreps_in={}):
+        super().__init__()
+        self.field = field
+        self.out_field = field if out_field is None else out_field
+        self._init_irreps(
+            irreps_in=irreps_in,
+            irreps_out={self.out_field: irreps_in[self.field]}
+            if self.field in irreps_in
+            else {},
+        )
+
+    def forward(self, data: AtomicDataDict.Type) -> AtomicDataDict.Type:
+        values = data[self.field]
+        if AtomicDataDict.BATCH_KEY in data and data[AtomicDataDict.BATCH_KEY] is not None:
+            batch = data[AtomicDataDict.BATCH_KEY].reshape(-1)
+            summed = scatter(values, batch, dim=0, reduce="sum")
+            counts = torch.bincount(batch, minlength=summed.shape[0]).to(values.dtype).unsqueeze(-1)
+            mean = summed / counts
+            data[self.out_field] = values - mean[batch]
+        else:
+            data[self.out_field] = values - values.mean(dim=0, keepdim=True)
+        return data
 
 
 def Allegro_soc_born(config, initialize: bool, dataset: Optional[AtomicDataset] = None):
@@ -73,6 +102,7 @@ def Allegro_soc_born(config, initialize: bool, dataset: Optional[AtomicDataset] 
     ldelta_learning = config.get("ldelta_learning", False)
     lborn = config.get("lborn", True)
     lpiezo = config.get("lpiezo", False)
+    lzero_mean_bec = config.get("lzero_mean_bec", False)
     born_scale_list = config.get("born_scale_list", 1.0)
     born_scale_trainable = config.get("born_scale_trainable", True)
     # lsimple_soc = conly_onfig.get("lsimple_soc", True)
@@ -239,6 +269,14 @@ def Allegro_soc_born(config, initialize: bool, dataset: Optional[AtomicDataset] 
                 arguments_in_dataset_units=False,
             ),
         )
+        if lborn and lzero_mean_bec:
+            layers["zero_mean_born"] = (
+                ZeroMeanOutput,
+                dict(
+                    field=AtomicDataDict.BORN_EFFECTIVE_CHARGE_KEY,
+                    out_field=AtomicDataDict.BORN_EFFECTIVE_CHARGE_KEY,
+                ),
+            )
         # Sum system born, should be zero:
         layers["total_born_sum"] = (
             AtomwiseReduce,
