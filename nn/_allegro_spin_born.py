@@ -112,6 +112,13 @@ class Allegro_spinborn_Module(GraphModuleMixin, torch.nn.Module):
         self.output_piezoelec_tensor = output_piezoelec_tensor
         self.output_piezoelec_field = output_piezoelec_field
 
+        self.output_bec_irreps = None
+        self.output_piezoelec_irreps = None
+        self._bec_component_count = 1
+        self._piezoelec_component_count = 1
+        self.final_bec_irreps = torch.nn.Sequential()
+        self.final_piezoelec_irreps = torch.nn.Sequential()
+
         # set up irreps
         self._init_irreps(
             irreps_in=irreps_in,
@@ -435,6 +442,8 @@ class Allegro_spinborn_Module(GraphModuleMixin, torch.nn.Module):
                     pad_to_alignment=pad_to_alignment,
                 )
             )
+        else:
+            self._transform_bec_irreps_2_cart = torch.zeros(1, 1)
 
         if self.output_piezoelec:
             piezoelec_tensor_products = CartesianTensor(self.output_piezoelec_tensor)
@@ -481,6 +490,8 @@ class Allegro_spinborn_Module(GraphModuleMixin, torch.nn.Module):
                     pad_to_alignment=pad_to_alignment,
                 )
             )
+        else:
+            self._transform_piezoelec_irreps_2_cart = torch.zeros(1, 1)
         # - end build modules -
 
         # - layer resnet update weights -
